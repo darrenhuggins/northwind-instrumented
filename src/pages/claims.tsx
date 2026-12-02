@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { adjusters, claims, customers, documents, LOBS, money, PERILS, STATUSES, payments } from "../data";
 import { Badge, Bars, DataTable, Modal, Page, Stat, useToast } from "../components/ui";
@@ -44,6 +44,7 @@ export function ClaimDetail() {
   const { id } = useParams(); const c = claims.find((x) => x.id === id); const t = useToast();
   const [tab, setTab] = useState("overview"); const [status, setStatus] = useState(c?.status); const [modal, setModal] = useState<string | null>(null); const [note, setNote] = useState("");
   const [notes, setNotes] = useState<string[]>(["Initial contact made with insured.", "Photos received and logged."]);
+  const assignRef = useRef<HTMLSelectElement>(null); const reserveRef = useRef<HTMLInputElement>(null); const payAmountRef = useRef<HTMLInputElement>(null); const payMethodRef = useRef<HTMLSelectElement>(null);
   if (!c) return <Page id="claim-missing" title="Claim not found">{null}</Page>;
   const docs = documents.filter((d) => d.claimId === c.id); const pays = payments.filter((p) => p.claimId === c.id);
   return (
@@ -58,26 +59,43 @@ export function ClaimDetail() {
         <button key={x} data-testid={`claim-tab-${x}`} className={tab === x ? "tab active" : "tab"} onClick={() => setTab(x)}>{x[0].toUpperCase() + x.slice(1)}</button>))}</div>
       <div className="card pad">
         {tab === "overview" && <div className="form-grid">
-          <label>Status<select data-testid="claim-status" value={status} onChange={(e) => { setStatus(e.target.value as any); t.show(`Status changed to ${e.target.value}`); }}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select></label>
+          <label>Status<select data-testid="claim-status" value={status} onChange={(e) => {
+            // Track event: the claim moves to a new status.
+            pendo.track("Claim status changed", { claim_id: c.id, previous_status: status || "", new_status: e.target.value, line_of_business: c.lob, severity: c.severity });
+            setStatus(e.target.value as any); t.show(`Status changed to ${e.target.value}`); }}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select></label>
           <div><span className="muted">Adjuster</span><div>{c.adjuster}</div></div><div><span className="muted">Policy</span><div><Link to={`/policies/${c.policyId}`}>{c.policyId}</Link></div></div>
           <div><span className="muted">Customer</span><div><Link to={`/customers/${c.customerId}`}>{c.customer}</Link></div></div><div><span className="muted">Reported</span><div>{c.reported}</div></div>
           <div><span className="muted">Litigated</span><div>{c.litigated ? "Yes" : "No"}</div></div></div>}
         {tab === "notes" && <><ul className="plain">{notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
           <div className="row"><input data-testid="claim-note-input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note" />
-            <button data-testid="claim-note-add" onClick={() => { if (note) { setNotes([note, ...notes]); setNote(""); t.show("Note added"); } }}>Add</button></div></>}
+            <button data-testid="claim-note-add" onClick={() => { if (note) {
+              // Track event: a note is saved on the claim file.
+              pendo.track("Claim note added", { claim_id: c.id, note_length: note.length, claim_status: status || "", line_of_business: c.lob });
+              setNotes([note, ...notes]); setNote(""); t.show("Note added"); } }}>Add</button></div></>}
         {tab === "documents" && (docs.length ? <ul className="plain">{docs.map((d) => <li key={d.id}>{d.name} <span className="muted">{d.type} · {d.size}</span></li>)}</ul> : <p className="muted">No documents yet.</p>)}
         {tab === "payments" && (pays.length ? <ul className="plain">{pays.map((p) => <li key={p.id}>{p.id} · {money(p.amount)} · <Badge v={p.status} /></li>)}</ul> : <p className="muted">No payments yet.</p>)}
         {tab === "timeline" && <ul className="plain"><li>{c.reported} · Loss reported</li><li>Assigned to {c.adjuster}</li><li>Reserve set to {money(c.reserve)}</li></ul>}
       </div>
       {modal === "assign" && <Modal title="Reassign adjuster" testid="modal-assign" onClose={() => setModal(null)}>
-        <select data-testid="assign-select">{adjusters.map((a) => <option key={a.id}>{a.name}</option>)}</select>
-        <div className="modal-foot"><button className="primary" data-testid="assign-confirm" onClick={() => { setModal(null); t.show("Adjuster reassigned"); }}>Confirm</button></div></Modal>}
+        <select data-testid="assign-select" ref={assignRef}>{adjusters.map((a) => <option key={a.id}>{a.name}</option>)}</select>
+        <div className="modal-foot"><button className="primary" data-testid="assign-confirm" onClick={() => {
+          // Track event: the claim's adjuster changes.
+          const next = adjusters.find((a) => a.name === assignRef.current?.value);
+          pendo.track("Adjuster reassigned", { claim_id: c.id, new_adjuster_id: next?.id || "unknown", adjuster_region: next?.region || "unknown", adjuster_specialty: next?.specialty || "unknown", adjuster_changed: next?.name !== c.adjuster, line_of_business: c.lob });
+          setModal(null); t.show("Adjuster reassigned"); }}>Confirm</button></div></Modal>}
       {modal === "reserve" && <Modal title="Change reserve" testid="modal-reserve" onClose={() => setModal(null)}>
-        <input data-testid="reserve-input" type="number" defaultValue={c.reserve} />
-        <div className="modal-foot"><button className="primary" data-testid="reserve-confirm" onClick={() => { setModal(null); t.show("Reserve updated"); }}>Save</button></div></Modal>}
+        <input data-testid="reserve-input" type="number" defaultValue={c.reserve} ref={reserveRef} />
+        <div className="modal-foot"><button className="primary" data-testid="reserve-confirm" onClick={() => {
+          // Track event: the claim's reserve amount is updated.
+          const next = Number(reserveRef.current?.value || 0);
+          pendo.track("Reserve updated", { claim_id: c.id, previous_reserve: c.reserve, new_reserve: next, reserve_change: next - c.reserve, claimed_amount: c.amount, line_of_business: c.lob });
+          setModal(null); t.show("Reserve updated"); }}>Save</button></div></Modal>}
       {modal === "pay" && <Modal title="Request payment" testid="modal-pay" onClose={() => setModal(null)}>
-        <input data-testid="pay-amount" type="number" placeholder="Amount" /><select data-testid="pay-method"><option>ACH</option><option>Check</option><option>Virtual card</option></select>
-        <div className="modal-foot"><button className="primary" data-testid="pay-confirm" onClick={() => { setModal(null); t.show("Payment requested"); }}>Submit</button></div></Modal>}
+        <input data-testid="pay-amount" type="number" placeholder="Amount" ref={payAmountRef} /><select data-testid="pay-method" ref={payMethodRef}><option>ACH</option><option>Check</option><option>Virtual card</option></select>
+        <div className="modal-foot"><button className="primary" data-testid="pay-confirm" onClick={() => {
+          // Track event: a payment request is raised on the claim.
+          pendo.track("Payment requested", { claim_id: c.id, amount: Number(payAmountRef.current?.value || 0), payment_method: payMethodRef.current?.value || "unknown", claim_status: status || "", line_of_business: c.lob });
+          setModal(null); t.show("Payment requested"); }}>Submit</button></div></Modal>}
       <AgentLauncher agent="copilot" ctx={{ claimId: c.id }} slot={1} /><AgentLauncher agent="reserve" ctx={{ claimId: c.id }} slot={0} />
       {t.node}
     </Page>
@@ -102,7 +120,10 @@ export function NewClaim() {
         <div className="modal-foot">
           {step > 1 && <button data-testid="fnol-back" onClick={() => setStep(step - 1)}>Back</button>}
           {step < 4 ? <button className="primary" data-testid="fnol-next" onClick={() => setStep(step + 1)}>Continue</button>
-            : <button className="primary" data-testid="fnol-submit" onClick={() => { t.show("Claim CLM-10999 created"); setTimeout(() => nav("/claims"), 900); }}>Submit claim</button>}
+            : <button className="primary" data-testid="fnol-submit" onClick={() => {
+              // Track event: a new claim is created from the loss report.
+              pendo.track("Claim created", { line_of_business: f.lob, peril: f.peril, estimated_amount: Number(f.amount || 0), has_description: !!f.desc, customer_tier: customers.find((x) => x.id === f.customer)?.tier || "unknown" });
+              t.show("Claim CLM-10999 created"); setTimeout(() => nav("/claims"), 900); }}>Submit claim</button>}
         </div>
       </div><AgentLauncher agent="intake" />{t.node}
     </Page>
@@ -114,9 +135,16 @@ export function Assignments() {
   return (
     <Page id="assignments" title="Assignment queue" sub="Unassigned and newly triaged claims">
       <DataTable id="assign" rows={rows} filters={["lob", "severity"]} pageSize={10}
-        actions={<button className="primary" data-testid="assign-auto" onClick={() => { setRows([]); t.show("Auto-assigned by region and caseload"); }}>Auto-assign all</button>}
+        actions={<button className="primary" data-testid="assign-auto" onClick={() => {
+          // Track event: the assignment queue is cleared by auto-assignment.
+          pendo.track("Claims auto-assigned", { claim_count: rows.length, critical_count: rows.filter((x) => x.severity === "Critical").length });
+          setRows([]); t.show("Auto-assigned by region and caseload"); }}>Auto-assign all</button>}
         cols={[{ key: "id", label: "Claim" }, { key: "lob", label: "Line" }, { key: "severity", label: "Severity", render: (r) => <Badge v={r.severity} /> }, { key: "location", label: "Location" },
-          { key: "adjuster", label: "Suggested adjuster" }, { key: "status", label: "", render: (r) => <button data-testid={`assign-${r.id}`} onClick={(e) => { e.stopPropagation(); setRows(rows.filter((x) => x.id !== r.id)); t.show(`${r.id} assigned`); }}>Assign</button> }]} />
+          { key: "adjuster", label: "Suggested adjuster" }, { key: "status", label: "", render: (r) => <button data-testid={`assign-${r.id}`} onClick={(e) => {
+            e.stopPropagation();
+            // Track event: a queued claim is assigned to an adjuster.
+            pendo.track("Claim assigned", { claim_id: r.id, line_of_business: r.lob, severity: r.severity, claim_status: r.status, queue_size: rows.length });
+            setRows(rows.filter((x) => x.id !== r.id)); t.show(`${r.id} assigned`); }}>Assign</button> }]} />
       <AgentLauncher agent="dispatch" />{t.node}
     </Page>
   );

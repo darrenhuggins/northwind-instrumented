@@ -24,6 +24,8 @@ export function AgentPanel({ a, ctx, onClose }: { a: AgentSpec; ctx: Ctx; onClos
     setTimeout(() => {
       const am: Msg = { id: uid("msg"), from: "agent", text: a.reply(t, ctx) }; setMsgs((m) => [...m, am]); setBusy(false);
       emitAgentEvent({ type: "agent_response", agentKey: agent, conversationId: conv, messageId: am.id, content: am.text });
+      // Track event: the agent replied to a prompt.
+      pendo.track("Agent response received", { agent_key: agent, agent_name: a.name, conversation_id: conv, response_length: am.text.length, from_suggestion: a.suggestions.includes(t) });
     }, 600 + Math.random() * 900);
   };
   const react = (id: string, r: "positive" | "negative") => {

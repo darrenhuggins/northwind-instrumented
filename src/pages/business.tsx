@@ -13,8 +13,14 @@ export function Fraud() {
         cols={[{ key: "id", label: "Case" }, { key: "claimId", label: "Claim" }, { key: "customer", label: "Customer" }, { key: "score", label: "Score" }, { key: "signal", label: "Signal" }, { key: "state", label: "State", render: (r) => <Badge v={r.state} /> }, { key: "analyst", label: "Analyst" }]} />
       {fc && <Modal title={`${fc.id} · ${fc.signal}`} testid="modal-fraud" onClose={() => setOpen(null)}>
         <p>Claim <Link to={`/claims/${fc.claimId}`}>{fc.claimId}</Link> scored <strong>{fc.score}</strong>.</p>
-        <div className="modal-foot"><button data-testid="fraud-clear" onClick={() => { setOpen(null); t.show("Case cleared"); }}>Clear</button>
-          <button className="primary" data-testid="fraud-refer" onClick={() => { setOpen(null); t.show("Referred to SIU"); }}>Refer to SIU</button></div></Modal>}
+        <div className="modal-foot"><button data-testid="fraud-clear" onClick={() => {
+          // Track event: the fraud case is cleared.
+          pendo.track("Fraud case cleared", { case_id: fc.id, claim_id: fc.claimId, fraud_score: fc.score, fraud_signal: fc.signal, previous_state: fc.state });
+          setOpen(null); t.show("Case cleared"); }}>Clear</button>
+          <button className="primary" data-testid="fraud-refer" onClick={() => {
+            // Track event: the fraud case is referred to special investigations.
+            pendo.track("Case referred to SIU", { case_id: fc.id, claim_id: fc.claimId, fraud_score: fc.score, fraud_signal: fc.signal, previous_state: fc.state });
+            setOpen(null); t.show("Referred to SIU"); }}>Refer to SIU</button></div></Modal>}
       <AgentLauncher agent="sentinel" ctx={{ caseId: open || undefined }} />{t.node}
     </Page>
   );
@@ -39,7 +45,11 @@ export function BatchPayments() {
       <div className="card pad">
         {pending.map((p) => <label key={p.id} className="check"><input type="checkbox" data-testid={`batch-${p.id}`} checked={sel.includes(p.id)} onChange={(e) => setSel(e.target.checked ? [...sel, p.id] : sel.filter((x) => x !== p.id))} /> {p.id} · {p.payee} · {money(p.amount)} · {p.method}</label>)}
         <div className="modal-foot"><span className="muted">{sel.length} selected · {money(total)}</span>
-          <button className="primary" data-testid="batch-issue" disabled={!sel.length} onClick={() => { t.show(`${sel.length} payments issued`); setSel([]); }}>Approve and issue</button></div>
+          <button className="primary" data-testid="batch-issue" disabled={!sel.length} onClick={() => {
+            // Track event: a batch of payments is approved and issued.
+            const issued = pending.filter((p) => sel.includes(p.id));
+            pendo.track("Payments issued", { payment_count: issued.length, total_amount: total, payment_methods: Array.from(new Set(issued.map((p) => p.method))), payment_kinds: Array.from(new Set(issued.map((p) => p.kind))) });
+            t.show(`${sel.length} payments issued`); setSel([]); }}>Approve and issue</button></div>
       </div>{t.node}
     </Page>
   );
@@ -90,7 +100,10 @@ export function Customers() {
 export function CustomerDetail() {
   const { id } = useParams(); const c = customers.find((x) => x.id === id); const t = useToast(); if (!c) return <Page id="customer-missing" title="Customer not found">{null}</Page>;
   return (
-    <Page id="customer-detail" title={c.name} sub={`${c.id} · ${c.city} · customer since ${c.since}`} actions={<button data-testid="customer-contact" onClick={() => t.show(`Email drafted to ${c.email}`)}>Contact customer</button>}>
+    <Page id="customer-detail" title={c.name} sub={`${c.id} · ${c.city} · customer since ${c.since}`} actions={<button data-testid="customer-contact" onClick={() => {
+      // Track event: an email to the customer is drafted.
+      pendo.track("Customer email drafted", { customer_id: c.id, customer_tier: c.tier, policy_count: c.policies, open_claims: c.openClaims });
+      t.show(`Email drafted to ${c.email}`); }}>Contact customer</button>}>
       <div className="stats"><Stat id="c-tier" label="Tier" value={c.tier} /><Stat id="c-pol" label="Policies" value={c.policies} /><Stat id="c-open" label="Open claims" value={c.openClaims} /></div>
       <h3 className="section">Policies</h3>
       <DataTable id="customer-policies" rows={policies.filter((p) => p.customerId === c.id)} pageSize={5} cols={[{ key: "id", label: "Policy", render: (r) => <Link to={`/policies/${r.id}`}>{r.id}</Link> }, { key: "lob", label: "Line" }, { key: "status", label: "Status", render: (r) => <Badge v={r.status} /> }]} />

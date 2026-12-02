@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { adjusters, auditLog, claims, documents, integrations, money, roles, rules, vendors, LOBS } from "../data";
 import { Badge, Bars, DataTable, Modal, Page, Stat, Toggle, useToast } from "../components/ui";
 import { useUser } from "../user";
@@ -17,7 +17,10 @@ export function Adjusters() {
 export function Vendors() {
   const t = useToast();
   return (
-    <Page id="vendors" title="Vendor network" sub="Repair, appraisal, legal and forensic partners" actions={<button data-testid="vendor-add" onClick={() => t.show("Vendor onboarding started")}>Add vendor</button>}>
+    <Page id="vendors" title="Vendor network" sub="Repair, appraisal, legal and forensic partners" actions={<button data-testid="vendor-add" onClick={() => {
+      // Track event: a new vendor enters onboarding.
+      pendo.track("Vendor onboarding started", { vendor_count: vendors.length });
+      t.show("Vendor onboarding started"); }}>Add vendor</button>}>
       <DataTable id="vendors" rows={vendors} filters={["type", "region", "status"]} cols={[{ key: "name", label: "Vendor" }, { key: "type", label: "Type" }, { key: "region", label: "Region" }, { key: "sla", label: "SLA" }, { key: "score", label: "Score" }, { key: "status", label: "Status", render: (r) => <Badge v={r.status} /> }]} />
       {t.node}
     </Page>
@@ -40,7 +43,10 @@ export function Reports() {
   return (
     <Page id="reports" title="Reports" sub="Scheduled and saved reports">
       <div className="grid3">{reports.map((r, i) => <div key={r} className="card pad"><h3>{r}</h3><p className="muted">Updated daily · {["Finance", "Ops", "Risk"][i % 3]}</p>
-        <button data-testid={`report-run-${i}`} onClick={() => t.show(`${r} generated`)}>Run</button></div>)}</div>
+        <button data-testid={`report-run-${i}`} onClick={() => {
+          // Track event: a saved claims report is generated.
+          pendo.track("Report generated", { report_name: r, report_category: ["Finance", "Ops", "Risk"][i % 3] });
+          t.show(`${r} generated`); }}>Run</button></div>)}</div>
       {t.node}
     </Page>
   );
@@ -80,13 +86,17 @@ export function Notifications() {
 
 export function Profile() {
   const { user } = useUser(); const t = useToast();
+  const nameRef = useRef<HTMLInputElement>(null); const regionRef = useRef<HTMLInputElement>(null); const digestRef = useRef<HTMLSelectElement>(null);
   return (
     <Page id="profile" title="My profile">
       <div className="card pad form-grid">
-        <label>Name<input data-testid="profile-name" defaultValue={user?.name} /></label><label>Role<input disabled value={user?.role} /></label><label>Region<input data-testid="profile-region" defaultValue={user?.region} /></label>
-        <label>Email digest<select data-testid="profile-digest"><option>Daily</option><option>Weekly</option><option>Off</option></select></label>
+        <label>Name<input data-testid="profile-name" defaultValue={user?.name} ref={nameRef} /></label><label>Role<input disabled value={user?.role} /></label><label>Region<input data-testid="profile-region" defaultValue={user?.region} ref={regionRef} /></label>
+        <label>Email digest<select data-testid="profile-digest" ref={digestRef}><option>Daily</option><option>Weekly</option><option>Off</option></select></label>
       </div>
-      <button className="primary" data-testid="profile-save" onClick={() => t.show("Profile saved")}>Save</button>{t.node}
+      <button className="primary" data-testid="profile-save" onClick={() => {
+        // Track event: profile changes are saved.
+        pendo.track("Profile saved", { name_changed: nameRef.current?.value !== user?.name, region_changed: regionRef.current?.value !== user?.region, email_digest: digestRef.current?.value || "unknown", role: user?.role || "unknown" });
+        t.show("Profile saved"); }}>Save</button>{t.node}
     </Page>
   );
 }
@@ -117,7 +127,11 @@ export function Integrations() {
   return (
     <Page id="integrations" title="Integrations" sub="Connected systems">
       <div className="grid3">{integrations.map((i) => <div key={i.id} className="card pad"><h3>{i.name}</h3><Badge v={st[i.id]} />
-        <div><button data-testid={`int-${i.id}`} onClick={() => { const next = st[i.id] === "Connected" ? "Not connected" : "Connected"; setSt({ ...st, [i.id]: next }); t.show(`${i.name} ${next.toLowerCase()}`); }}>{st[i.id] === "Connected" ? "Disconnect" : "Connect"}</button></div></div>)}</div>
+        <div><button data-testid={`int-${i.id}`} onClick={() => {
+          const next = st[i.id] === "Connected" ? "Not connected" : "Connected";
+          // Track event: an integration is connected or disconnected.
+          pendo.track("Integration connection changed", { integration_id: i.id, integration_name: i.name, connection_action: next === "Connected" ? "connect" : "disconnect", new_state: next });
+          setSt({ ...st, [i.id]: next }); t.show(`${i.name} ${next.toLowerCase()}`); }}>{st[i.id] === "Connected" ? "Disconnect" : "Connect"}</button></div></div>)}</div>
       {t.node}
     </Page>
   );
