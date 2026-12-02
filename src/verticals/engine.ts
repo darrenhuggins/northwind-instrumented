@@ -52,7 +52,7 @@ const NOPE = "I'm not confident I can answer that from the data I can see. Try o
 export function specFor(v: Vertical, a: AgentCfg): AgentSpec {
   const e = ent(v, a.entity); const rows = dataFor(v)[a.entity];
   return {
-    key: `${v.key}:${a.key}`, name: a.name, tagline: a.tagline, suggestions: a.suggestions.map((s) => s.q),
+    key: `${v.key}:${a.key}`, name: a.name, tagline: a.tagline, model: a.model, suggestions: a.suggestions.map((s) => s.q),
     reply: (prompt, ctx) => {
       const s = a.suggestions.find((x) => x.q.toLowerCase() === prompt.trim().toLowerCase()) ||
         a.suggestions.find((x) => (x.kind === "attention" && /attention|open|review|risk|late|overdue/i.test(prompt)) || (x.kind === "top" && /top|largest|highest|costl|biggest/i.test(prompt)) || (x.kind === "summarise" && /summar/i.test(prompt)));
