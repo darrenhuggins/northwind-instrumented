@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Badge, Bars, Col, DataTable, Modal, Page, Stat, Toggle, useToast } from "../components/ui";
 import { AgentLauncher } from "../components/AgentPanel";
@@ -59,25 +59,39 @@ export function GDetail({ v }: VP) {
   const r = e && d[e.key].find((x) => x.id === id); const [tab, setTab] = useState("overview"); const [note, setNote] = useState(""); const [notes, setNotes] = useState<string[]>(["Record created.", "Reviewed by team lead."]);
   const sf = e?.fields.find((f) => f.status); const [status, setStatus] = useState(r && sf ? r[sf.k] : ""); const [modal, setModal] = useState(false);
   const related = useMemo(() => !e ? [] : v.entities.flatMap((o) => o.fields.filter((f) => f.t === "ref" && f.ref === e.key).map((f) => ({ o, f }))), [v, e]);
+  const assignRef = useRef<HTMLSelectElement>(null);
   if (!e || !r || !sf) return <Page id="missing" title="Not found">{null}</Page>;
   const opts = Array.from(new Set(sf.opts));
   const mf = e.fields.find((f) => f.t === "money");
   return (
     <Page id={`detail-${e.key}`} title={`${r.id} · ${titleOf(e, r)}`} sub={e.label}
-      actions={<><button data-testid="detail-assign" onClick={() => setModal(true)}>Reassign</button><button className="primary" data-testid="detail-action" onClick={() => t.show(`${e.label} updated`)}>Save changes</button></>}>
+      actions={<><button data-testid="detail-assign" onClick={() => setModal(true)}>Reassign</button><button className="primary" data-testid="detail-action" onClick={() => {
+        // Track event: changes to the record are saved.
+        pendo.track("Record updated", { industry: v.key, record_type: e.key, record_id: r.id, record_status: status });
+        t.show(`${e.label} updated`); }}>Save changes</button></>}>
       <div className="stats"><Stat id="d-status" label={sf.label} value={status} />{mf && <Stat id="d-money" label={mf.label} value={show(mf, r[mf.k])} />}
         {e.fields.filter((f) => f.t === "int" || f.t === "pct").slice(0, 2).map((f) => <Stat key={f.k} id={`d-${f.k}`} label={f.label} value={show(f, r[f.k])} />)}</div>
       <div className="tabs">{["overview", "notes", "activity", ...(related.length ? ["related"] : [])].map((x) => <button key={x} data-testid={`detail-tab-${x}`} className={tab === x ? "tab active" : "tab"} onClick={() => setTab(x)}>{x[0].toUpperCase() + x.slice(1)}</button>)}</div>
       <div className="card pad">
         {tab === "overview" && <div className="form-grid">
-          <label>{sf.label}<select data-testid="detail-status" value={status} onChange={(x) => { setStatus(x.target.value); t.show(`Status changed to ${x.target.value}`); }}>{opts.map((o) => <option key={o}>{o}</option>)}</select></label>
+          <label>{sf.label}<select data-testid="detail-status" value={status} onChange={(x) => {
+            // Track event: the record moves to a new status.
+            pendo.track("Record status changed", { industry: v.key, record_type: e.key, record_id: r.id, previous_status: status, new_status: x.target.value });
+            setStatus(x.target.value); t.show(`Status changed to ${x.target.value}`); }}>{opts.map((o) => <option key={o}>{o}</option>)}</select></label>
           {e.fields.filter((f) => !f.status).map((f) => <div key={f.k}><span className="muted">{f.label}</span><div>{f.t === "ref" ? <Link to={`/e/${f.ref}/${r[f.k]}`}>{r[f.k]}</Link> : show(f, r[f.k])}</div></div>)}</div>}
-        {tab === "notes" && <><ul className="plain">{notes.map((n, i) => <li key={i}>{n}</li>)}</ul><div className="row"><input data-testid="detail-note-input" value={note} onChange={(x) => setNote(x.target.value)} placeholder="Add a note" /><button data-testid="detail-note-add" onClick={() => { if (note) { setNotes([note, ...notes]); setNote(""); t.show("Note added"); } }}>Add</button></div></>}
+        {tab === "notes" && <><ul className="plain">{notes.map((n, i) => <li key={i}>{n}</li>)}</ul><div className="row"><input data-testid="detail-note-input" value={note} onChange={(x) => setNote(x.target.value)} placeholder="Add a note" /><button data-testid="detail-note-add" onClick={() => { if (note) {
+          // Track event: a note is saved on the record.
+          pendo.track("Record note added", { industry: v.key, record_type: e.key, record_id: r.id, note_length: note.length, record_status: status });
+          setNotes([note, ...notes]); setNote(""); t.show("Note added"); } }}>Add</button></div></>}
         {tab === "activity" && <ul className="plain"><li>Created</li><li>Status set to {status}</li><li>Viewed by {user?.name}</li></ul>}
         {tab === "related" && related.map(({ o, f }) => { const rs = d[o.key].filter((x) => x[f.k] === r.id); return <div key={o.key + f.k}><h3>{o.plural}</h3>{rs.length ? <ul className="plain">{rs.map((x) => <li key={x.id}><Link to={`/e/${o.key}/${x.id}`}>{x.id}</Link> {titleOf(o, x) !== x.id && titleOf(o, x)}</li>)}</ul> : <p className="muted">None.</p>}</div>; })}
       </div>
-      {modal && <Modal title="Reassign" testid="modal-assign" onClose={() => setModal(false)}><select data-testid="assign-select">{v.personas.map((p) => <option key={p.id}>{p.name}</option>)}</select>
-        <div className="modal-foot"><button className="primary" data-testid="assign-confirm" onClick={() => { setModal(false); t.show("Reassigned"); }}>Confirm</button></div></Modal>}
+      {modal && <Modal title="Reassign" testid="modal-assign" onClose={() => setModal(false)}><select data-testid="assign-select" ref={assignRef}>{v.personas.map((p) => <option key={p.id}>{p.name}</option>)}</select>
+        <div className="modal-foot"><button className="primary" data-testid="assign-confirm" onClick={() => {
+          // Track event: the record's owner changes.
+          const owner = v.personas.find((p) => p.name === assignRef.current?.value);
+          pendo.track("Record reassigned", { industry: v.key, record_type: e.key, record_id: r.id, new_owner_role: owner?.role || "unknown", new_owner_team: owner?.team || "unknown" });
+          setModal(false); t.show("Reassigned"); }}>Confirm</button></div></Modal>}
       <AgentFor v={v} entityKey={e.key} recordId={r.id} />{t.node}
     </Page>
   );
@@ -95,7 +109,11 @@ export function GWizard({ v }: VP) {
             : <input data-testid={`wiz-${k}`} type={f.t === "money" || f.t === "int" || f.t === "pct" ? "number" : f.t === "date" ? "date" : "text"} value={vals[k] || ""} onChange={(x) => setVals({ ...vals, [k]: x.target.value })} />}</label>; })}</div>}
         {last && <ul className="plain">{v.wizard.steps.flatMap((s) => s.keys).map((k) => <li key={k}>{e.fields.find((x) => x.k === k)!.label}: {vals[k] || "—"}</li>)}</ul>}
         <div className="modal-foot">{step > 0 && <button data-testid="wiz-back" onClick={() => setStep(step - 1)}>Back</button>}
-          {!last ? <button className="primary" data-testid="wiz-next" onClick={() => setStep(step + 1)}>Continue</button> : <button className="primary" data-testid="wiz-submit" onClick={() => { t.show("Created"); setTimeout(() => nav(`/e/${e.key}`), 900); }}>Submit</button>}</div>
+          {!last ? <button className="primary" data-testid="wiz-next" onClick={() => setStep(step + 1)}>Continue</button> : <button className="primary" data-testid="wiz-submit" onClick={() => {
+            // Track event: a new industry record is created through the wizard.
+            const keys = v.wizard.steps.flatMap((s) => s.keys);
+            pendo.track("Record created", { industry: v.key, record_type: e.key, wizard_steps: steps.length, fields_total: keys.length, fields_completed: keys.filter((k) => !!vals[k]).length });
+            t.show("Created"); setTimeout(() => nav(`/e/${e.key}`), 900); }}>Submit</button>}</div>
       </div>{t.node}
     </Page>
   );
@@ -103,7 +121,10 @@ export function GWizard({ v }: VP) {
 
 export function GReports({ v }: VP) {
   const t = useToast(); const names = v.entities.flatMap((e) => [`${e.plural} by status`, `${e.label} aging`]).slice(0, 6);
-  return <Page id="reports" title="Reports" sub="Scheduled and saved reports"><div className="grid3">{names.map((r, i) => <div key={r} className="card pad"><h3>{r}</h3><p className="muted">Updated daily</p><button data-testid={`report-run-${i}`} onClick={() => t.show(`${r} generated`)}>Run</button></div>)}</div>{t.node}</Page>;
+  return <Page id="reports" title="Reports" sub="Scheduled and saved reports"><div className="grid3">{names.map((r, i) => <div key={r} className="card pad"><h3>{r}</h3><p className="muted">Updated daily</p><button data-testid={`report-run-${i}`} onClick={() => {
+    // Track event: a saved industry report is generated.
+    pendo.track("Report generated (industry apps)", { industry: v.key, report_name: r });
+    t.show(`${r} generated`); }}>Run</button></div>)}</div>{t.node}</Page>;
 }
 
 export function GBuilder({ v }: VP) {
@@ -133,8 +154,11 @@ export function GNotifications({ v }: VP) {
 }
 
 export function GProfile({ v }: VP) {
-  const { user } = useUser(); const t = useToast();
-  return <Page id="profile" title="My profile"><div className="card pad form-grid"><label>Name<input data-testid="profile-name" defaultValue={user?.name} /></label><label>Role<input disabled value={user?.role} /></label><label>Team<input disabled value={user?.team} /></label><label>Notifications<select data-testid="profile-digest"><option>Daily</option><option>Weekly</option><option>Off</option></select></label></div><button className="primary" data-testid="profile-save" onClick={() => t.show("Profile saved")}>Save</button>{t.node}{v && null}</Page>;
+  const { user } = useUser(); const t = useToast(); const nameRef = useRef<HTMLInputElement>(null); const digestRef = useRef<HTMLSelectElement>(null);
+  return <Page id="profile" title="My profile"><div className="card pad form-grid"><label>Name<input data-testid="profile-name" defaultValue={user?.name} ref={nameRef} /></label><label>Role<input disabled value={user?.role} /></label><label>Team<input disabled value={user?.team} /></label><label>Notifications<select data-testid="profile-digest" ref={digestRef}><option>Daily</option><option>Weekly</option><option>Off</option></select></label></div><button className="primary" data-testid="profile-save" onClick={() => {
+    // Track event: profile changes are saved in an industry app.
+    pendo.track("Profile saved (industry apps)", { industry: v.key, name_changed: nameRef.current?.value !== user?.name, notifications: digestRef.current?.value || "unknown", role: user?.role || "unknown" });
+    t.show("Profile saved"); }}>Save</button>{t.node}{v && null}</Page>;
 }
 
 export function GRoles({ v }: VP) {
@@ -150,7 +174,10 @@ export function GRules({ v }: VP) {
 
 export function GIntegrations({ v }: VP) {
   const [st, setSt] = useState(Object.fromEntries(v.integrations.map((n, i) => [n, i % 4 !== 3]))); const t = useToast();
-  return <Page id="integrations" title="Integrations" sub="Connected systems"><div className="grid3">{v.integrations.map((n, i) => <div key={n} className="card pad"><h3>{n}</h3><Badge v={st[n] ? "Connected" : "Not connected"} /><div><button data-testid={`int-${i}`} onClick={() => { setSt({ ...st, [n]: !st[n] }); t.show(`${n} ${st[n] ? "disconnected" : "connected"}`); }}>{st[n] ? "Disconnect" : "Connect"}</button></div></div>)}</div>{t.node}</Page>;
+  return <Page id="integrations" title="Integrations" sub="Connected systems"><div className="grid3">{v.integrations.map((n, i) => <div key={n} className="card pad"><h3>{n}</h3><Badge v={st[n] ? "Connected" : "Not connected"} /><div><button data-testid={`int-${i}`} onClick={() => {
+    // Track event: an integration is connected or disconnected in an industry app.
+    pendo.track("Integration connection changed (industry apps)", { industry: v.key, integration_name: n, connection_action: st[n] ? "disconnect" : "connect", connected: !st[n] });
+    setSt({ ...st, [n]: !st[n] }); t.show(`${n} ${st[n] ? "disconnected" : "connected"}`); }}>{st[n] ? "Disconnect" : "Connect"}</button></div></div>)}</div>{t.node}</Page>;
 }
 
 export function GAgents({ v }: VP) {
