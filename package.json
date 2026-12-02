@@ -11,7 +11,7 @@
     "postbuild": "npm run pendo:build-register",
     "preview": "vite preview",
     "pendo:build-create": "pendo build create --manifest=.pendo-build/manifest.json --output=src/pendo-build.js",
-    "pendo:build-register": "pendo build register --manifest=.pendo-build/manifest.json --apiKey=503b6380-2a4e-4a3e-b4af-d6630196f182 --env=io --endpoint=https://data.pendo.io"
+    "pendo:build-register": "pendo build register --manifest=.pendo-build/manifest.json --apiKey=0eae60b7-e2e1-4e66-be6e-d036c852fd12 --env=io --endpoint=https://data.pendo.io"
   },
   "dependencies": {
     "react": "^18.3.1",
